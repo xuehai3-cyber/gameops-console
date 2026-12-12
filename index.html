@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="游戏运营中控：按游戏监控官方账号数据（粉丝、净增、发布节奏、互动、爆款率、评论情绪），本地优先、数据不出硬盘。">
+<title>游戏运营中控 · GameOps Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Crect width=%27100%27 height=%27100%27 rx=%2722%27 fill=%27%233e63dd%27/%3E%3Ctext x=%2750%27 y=%2770%27 font-size=%2754%27 text-anchor=%27middle%27 fill=%27white%27 font-family=%27serif%27%3E%E6%B8%B8%3C/text%3E%3C/svg%3E">
+<script>
+try {
+  var t = localStorage.getItem('ps:theme');
+  if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
+  else document.documentElement.dataset.theme = 'dark';
+} catch (e) {
+  document.documentElement.dataset.theme = 'dark';
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;900&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<link rel="stylesheet" href="css/tokens.css?v=12">
+<link rel="stylesheet" href="css/layout.css?v=18">
+<link rel="stylesheet" href="css/views.css?v=26">
+</head>
+<body>
+<div id="app"></div>
+<div id="tip" role="tooltip"></div>
+<div id="toasts" aria-live="polite"></div>
+<script src="js/icons.js?v=10"></script>
+<script src="js/data.js?v=22"></script>
+<script src="js/i18n.js?v=7"></script>
+<script src="js/charts.js?v=17"></script>
+<script src="js/core.js?v=45"></script>
+<script src="js/pages-watch.js?v=17"></script>
+<script src="js/pages-competitor.js?v=8"></script>
+<script src="js/pages-gameops.js?v=9"></script>
+<script src="js/ui-ux.js?v=3"></script>
+<script src="js/pages-home.js?v=37"></script>
+<script src="js/pages-flow.js?v=33"></script>
+<script src="js/pages-ops.js?v=29"></script>
+<script src="js/pages-more.js?v=28"></script>
+<script>PS.boot();</script>
+</body>
+</html>

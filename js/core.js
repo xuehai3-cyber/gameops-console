@@ -1,0 +1,1269 @@
+/* 游戏运营中控 核心框架 v3 — Apple Liquid Glass 悬浮毛玻璃双层顶栏（中控 | 选题 | 剪辑 | 发布 | 复盘）+ 弹性滑块动效 */
+(function () {
+  'use strict';
+  const PS = (window.PS = window.PS || {});
+  const STORE_KEY = 'park-studio:state:v4';
+
+  PS.esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  PS.md = function (src) {
+    const inline = s => {
+      const links = [];
+      let t = String(s || '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
+        const idx = links.length;
+        links.push(`<a href="${PS.esc(url)}" target="_blank" rel="noopener noreferrer">${PS.esc(label)}</a>`);
+        return `\u0000L${idx}\u0000`;
+      });
+      t = PS.esc(t)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+        .replace(/(https?:\/\/[^\s<]+)/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+      return t.replace(/\u0000L(\d+)\u0000/g, (_, i) => links[+i] || '');
+    };
+    const out = [];
+    let list = null;
+    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    for (const raw of String(src || '').split('\n')) {
+      const line = raw.trimEnd();
+      let m;
+      if (!line.trim()) { close(); continue; }
+      if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); out.push(m[1].length <= 2 ? `<h3>${inline(m[2])}</h3>` : `<h4>${inline(m[2])}</h4>`); continue; }
+      if (/^-{3,}$/.test(line.trim())) { close(); out.push('<hr>'); continue; }
+      if ((m = line.match(/^>\s?(.*)/))) { close(); out.push(`<blockquote>${inline(m[1])}</blockquote>`); continue; }
+      if ((m = line.match(/^\s*[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+      if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+      if (list && /^\s{2,}\S/.test(raw) && out.length) { out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, `<br><span class="sub">${inline(line.trim())}</span></li>`); continue; }
+      close();
+      out.push(`<p>${inline(line)}</p>`);
+    }
+    close();
+    return out.join('');
+  };
+
+  PS.fmt = n => (n == null || isNaN(n)) ? '–' : Math.round(n).toLocaleString('en-US');
+  PS.kfmt = n => (n == null || isNaN(n)) ? '–' : n >= 10000 ? `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)}万` : PS.fmt(n);
+  PS.sgn = n => (n == null ? '–' : (n > 0 ? '+' : '') + PS.fmt(n));
+  PS.pct = (a, b, d = 1) => b ? `${((a / b) * 100).toFixed(d)}%` : '–';
+
+  PS.loadState = function () {
+    const def = PS.defaultState();
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...def,
+          ...parsed,
+          settings: { ...def.settings, ...(parsed.settings || {}), modules: { ...def.settings.modules, ...(parsed.settings?.modules || {}) } },
+          daemon: { ...def.daemon, ...(parsed.daemon || {}) },
+          platformStatus: { ...def.platformStatus, ...(parsed.platformStatus || {}) },
+          followers: { ...def.followers, ...(parsed.followers || {}) },
+          releases: def.releases,
+        };
+      }
+    } catch (e) {}
+    return def;
+  };
+  PS.S = PS.loadState();
+  PS.save = function () {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(PS.S)); } catch (e) {}
+  };
+  PS.resetDemo = function () {
+    localStorage.removeItem(STORE_KEY);
+    localStorage.removeItem('park-studio:state:v3');
+    PS.S = PS.defaultState();
+    PS.save();
+    PS.syncFromBackend().then(() => {
+      PS.toast('已清空浏览器本地缓存并重新从 SQLite 同步', 'good');
+      PS.route();
+    });
+  };
+
+  // 人性化更新时间展示（精确时间 + 相对时间）
+  PS.fmtRelTime = function (raw) {
+    const s = String(raw || '').trim();
+    if (!s || s === '未采集' || s === '未检查' || s === '未启用') return s || '未采集';
+    const m = s.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return s;
+    const dt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+    if (isNaN(dt.getTime())) return s;
+    const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+    const hm = `${m[4]}:${m[5]}`;
+    if (diffSec < 0) return `${m[2]}-${m[3]} ${hm}`;
+    if (diffSec < 60) return `刚刚 (${hm})`;
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前 (${hm})`;
+    const now = new Date();
+    const sameDay = dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth() && dt.getDate() === now.getDate();
+    if (sameDay) return `今天 ${hm}`;
+    return `${m[2]}-${m[3]} ${hm}`;
+  };
+
+  // 静态效果预览卡（严格零假数据，用清晰角标静态图告诉新用户接入真实数据后的样子）
+  PS.previewCard = function ({ badge = '示例预览 · 接入你的真实数据后自动替换', title, desc, img, primaryBtn = '', secondaryHtml = '' }) {
+    return `<section class="card ps-preview-card stack">
+      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">
+        <span class="pill accent">${PS.esc(badge)}</span>
+        <span class="grow"></span>
+        ${secondaryHtml || ''}
+        ${primaryBtn || ''}
+      </div>
+      <div>
+        <h3 class="m0" style="font-size:16.5px">${PS.esc(title)}</h3>
+        <p class="sub m0" style="margin-top:4px;line-height:1.6">${PS.esc(desc)}</p>
+      </div>
+      ${img ? `<div class="ps-preview-img-wrap">
+        <span class="ps-preview-badge">示例效果预览图 · 非当前账号真实数据</span>
+        <img src="${PS.esc(img)}" alt="${PS.esc(title)}" loading="lazy">
+      </div>` : ''}
+    </section>`;
+  };
+
+  // 判断某个平台是否曾经成功接入过（有真实粉丝或真实作品记录；从未连过的账号不算掉线/异常）
+  PS.platEverConnected = function (pid) {
+    if (Object.keys(PS.S.followers?.[pid] || {}).length > 0) return true;
+    if ((PS.S.analytics?.platformCounts?.[pid] || 0) > 0) return true;
+    const st = PS.S.platformStatus?.[pid] || {};
+    const fS = st.sync?.followers || PS.S.syncState?.[pid]?.followers || null;
+    if (fS?.lastSuccessAt && (fS.count || 0) > 0) return true;
+    return false;
+  };
+
+  // 单平台精确同步状态（区分：已同步 / 未接入 / 已掉线 / 采集异常 / 暂不支持）
+  PS.platSyncInfo = function (pid, kind = 'works') {
+    const st = PS.S.platformStatus?.[pid] || {};
+    const s = st.sync?.[kind] || PS.S.syncState?.[pid]?.[kind] || null;
+    const status = s?.status || (kind === 'works' && st.capabilities && st.capabilities.works === false ? 'unsupported' : 'never');
+    const err = s?.error || '';
+    const lastTry = s?.lastAttemptAt || '';
+    const lastOk = s?.lastSuccessAt || '';
+    const count = s?.count ?? 0;
+    const everConn = PS.platEverConnected(pid);
+    if (status === 'unsupported') return { status, label: '仅辅助发布', cls: '', detail: err || '该平台暂不支持此项自动采数', lastTry, lastOk, count, everConn };
+    if (status === 'ok') return { status, label: lastOk ? `已更新 · ${PS.fmtRelTime(lastOk)}` : '已同步', cls: 'good', detail: '', lastTry, lastOk, count, everConn: true };
+    if (!everConn && (status === 'not_logged_in' || status === 'error' || status === 'never')) {
+      return { status: 'unconnected', label: '未接入', cls: '', detail: '暂未接入该账号，需要时去系统页登录即可', lastTry, lastOk, count, everConn: false };
+    }
+    if (status === 'not_logged_in') return { status, label: '已掉线', cls: 'wait', detail: err || '登录态已过期，请去系统页重新扫码', lastTry, lastOk, count, everConn: true };
+    if (status === 'error') return { status, label: '采集异常', cls: 'warn', detail: err || '采集异常（可能页面改版或超时）', lastTry, lastOk, count, everConn: true };
+    return { status: 'never', label: '未采集', cls: '', detail: '尚未执行过采集，点击「立即采数」开始', lastTry, lastOk, count, everConn };
+  };
+
+  // 紧凑掉线提醒条（只报「原来已接入、现在掉线/异常」的账号；从未登录过的账号不算异常）
+  PS.syncAlertBanner = function (activePlats, opts = {}) {
+    const plats = activePlats || PS.activePlats();
+    const dropped = [];
+    for (const pid of plats) {
+      if (!PS.platEverConnected(pid)) continue;
+      const name = PS.PLATFORMS[pid]?.name || pid;
+      const wInfo = PS.platSyncInfo(pid, 'works');
+      const fInfo = PS.platSyncInfo(pid, 'followers');
+      if (wInfo.status === 'error' || fInfo.status === 'error') {
+        const hit = wInfo.status === 'error' ? wInfo : fInfo;
+        dropped.push({ pid, name, kind: '采集异常', cls: 'warn', err: hit.detail, at: hit.lastTry });
+      } else if (wInfo.status === 'not_logged_in' || fInfo.status === 'not_logged_in') {
+        const hit = wInfo.status === 'not_logged_in' ? wInfo : fInfo;
+        dropped.push({ pid, name, kind: '已掉线', cls: 'wait', err: hit.detail, at: hit.lastTry });
+      }
+    }
+    if (!dropped.length) return '';
+    if (opts.verbose) {
+      return `<section class="ps-err-banner warn" style="padding:10px 14px">
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+          <b style="font-size:13px">⚠ ${dropped.length} 个已接入平台掉线或异常</b>
+          <span class="grow"></span>
+          <a class="btn s" href="#settings">去重新登录 ›</a>
+        </div>
+        <div class="stack tight" style="gap:4px;margin-top:6px">
+          ${dropped.map(d => `<div class="row" style="gap:8px;font-size:12px;flex-wrap:wrap">
+            <span class="pill ${d.cls}" style="font-size:11px;padding:1px 6px">${PS.esc(d.name)} · ${d.kind}</span>
+            <span class="sub">${PS.esc(d.err)}</span>
+          </div>`).join('')}
+        </div>
+      </section>`;
+    }
+    const pills = dropped.map(d => `<span class="pill ${d.cls}" style="font-size:11px;padding:1px 7px" title="${PS.esc(d.err)}">${PS.esc(d.name)} · ${d.kind}</span>`).join('');
+    return `<div class="row" style="padding:8px 12px;border-radius:11px;background:color-mix(in srgb,var(--hot-soft) 55%,var(--surface));border:1px solid color-mix(in srgb,var(--hot) 25%,var(--line-soft));gap:8px;flex-wrap:wrap">
+      <b style="font-size:12.5px">⚠ 已接入账号掉线</b>
+      ${pills}
+      <span class="grow"></span>
+      <a class="btn s" href="#settings" style="height:24px;padding:0 10px;font-size:11.5px">去系统页重连 ›</a>
+    </div>`;
+  };
+
+  PS.fanStats = function (p) {
+    const map = PS.S.followers[p] || {};
+    const days = Object.keys(map).sort();
+    if (!days.length) return { total: 0, today: 0, d7: 0, d30: 0 };
+    const last = map[days[days.length - 1]];
+    const prev = days.length > 1 ? map[days[days.length - 2]] : last;
+    const d7 = map[days[Math.max(0, days.length - 8)]] ?? last;
+    const d30 = map[days[0]] ?? last;
+    return { total: last, today: last - prev, d7: last - d7, d30: last - d30 };
+  };
+  PS.activePlats = () => PS.PLAT_ORDER.filter(id => !PS.S.platformStatus[id]?.disabled);
+
+  PS.toast = function (msg, kind = 'good') {
+    const host = document.getElementById('toasts');
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.title = '点击关闭';
+    el.style.cursor = 'pointer';
+    el.textContent = PS.tr ? PS.tr(msg) : msg;
+    el.onclick = () => el.remove();
+    // 同类消息 1.5 秒内重复出现：替换上一条，不堆叠
+    const prev = [...host.querySelectorAll('.toast')].find(x => (x.dataset.msg || '') === String(msg));
+    if (prev) {
+      clearTimeout(prev._t1);
+      clearTimeout(prev._t2);
+      prev.remove();
+    }
+    el.dataset.msg = String(msg);
+    host.appendChild(el);
+    const ms = (kind === 'warn' || kind === 'bad' || kind === 'error') ? 5500 : 3000;
+    el._t1 = setTimeout(() => { el.style.opacity = '0'; el._t2 = setTimeout(() => el.remove(), 220); }, ms);
+  };
+
+  PS.modal = function ({ title, body, foot = '', wide = false, onOpen }) {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal-box ${wide ? 'wide' : ''}">
+      <div class="modal-h"><h3>${PS.esc(title)}</h3><button class="btn ghost icon" data-x>${PS.icon('x')}</button></div>
+      <div class="modal-b">${body}</div>
+      ${foot ? `<div class="modal-f">${foot}</div>` : ''}
+    </div>`;
+    let obs = null;
+    const close = () => { if (obs) obs.disconnect(); bg.remove(); };
+    bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-x],[data-close]')) close(); });
+    document.body.appendChild(bg);
+    PS.localizeDom?.(bg);
+    if (onOpen) onOpen(bg, close);
+    PS.localizeDom?.(bg);
+    if (PS.lang === 'en' && window.MutationObserver) {
+      let busy = false;
+      obs = new MutationObserver(() => {
+        if (busy) return;
+        busy = true;
+        PS.localizeDom?.(bg);
+        busy = false;
+      });
+      obs.observe(bg, { childList: true, subtree: true, characterData: true });
+    }
+    return close;
+  };
+
+  PS.toggleTheme = function () {
+    // 防抖：连点/双击只切一次，避免主题来回跳 + toast 堆叠
+    const now = Date.now();
+    if (now - (PS._themeLastAt || 0) < 400) return;
+    PS._themeLastAt = now;
+    const cur = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = cur;
+    try { localStorage.setItem('ps:theme', cur); } catch (e) {}
+    PS.nativePost?.({ action: 'theme', theme: cur });
+    PS.toast(cur === 'dark' ? '已切换深色模式' : '已切换浅色模式');
+  };
+
+  // 八大顶层悬浮玻璃胶囊 Tab：[ 中控 | 官号监控 | 竞品雷达 | 玩家心声 | 宣发生产线 | 爆款工坊 | 活动运营 | 数据中台 ]
+  const WS_LIST = [
+    { key: 'hub',        name: '中控',     icon: 'dashboard', def: '#dashboard' },
+    { key: 'watch',      name: '官号监控', icon: 'search',    def: '#watch' },
+    { key: 'competitor', name: '竞品雷达', icon: 'globe',     def: '#competitor' },
+    { key: 'players',    name: '玩家心声', icon: 'users',     def: '#players' },
+    { key: 'publish',    name: '宣发生产线', icon: 'send',    def: '#publish' },
+    { key: 'viral',      name: '爆款工坊', icon: 'spark',     def: '#viral' },
+    { key: 'activity',   name: '活动运营', icon: 'calendar',  def: '#activity' },
+    { key: 'review2',    name: '数据中台', icon: 'chart',     def: '#review2' },
+  ];
+
+  function wsOf(active) {
+    if (['dashboard', 'home', 'pipeline', 'taskflow', 'versions'].includes(active)) return 'hub';
+    if (active === 'watch' || active.startsWith('watch')) return 'watch';
+    if (active === 'competitor' || active.startsWith('competitor')) return 'competitor';
+    if (active === 'players' || active.startsWith('players')) return 'players';
+    if (active === 'viral' || active.startsWith('viral')) return 'viral';
+    if (active === 'activity') return 'activity';
+    if (active === 'publish' || active.startsWith('publish')) return 'publish';
+    if (active === 'review2' || active.startsWith('review2')) return 'review2';
+    if (['source', 'feed', 'chai', 'pool', 'write', 'audit', 'scripts', 'done'].includes(active)) return 'topic';
+    if (['cut-todo', 'cut', 'cut-done', 'materials'].includes(active)) return 'cut';
+    if (['pub-todo', 'pub-pack', 'pub-confirm', 'pub-sent'].includes(active)) return 'publish';
+    if (['review', 'conversion'].includes(active)) return 'review';
+    if (['ops', 'ops-avatar', 'clients'].includes(active)) return 'ops';
+    return 'more';
+  }
+
+  // 统一工厂流水线进度条（把一条内容 Item 的全生命周期直观串起来：写稿 → 审稿 → 开拍剪辑 → 标题封面 → 发布 → 复盘）
+  PS.itemPipelineBar = function (curKey, itemTitle = '') {
+    const steps = [
+      { key: 'write',   num: 1, label: '写稿',     hash: '#write' },
+      { key: 'audit',   num: 2, label: '审稿',     hash: '#audit' },
+      { key: 'cut',     num: 3, label: '开拍与剪辑', hash: '#cut' },
+      { key: 'pack',    num: 4, label: '标题 / 封面', hash: '#pub-pack' },
+      { key: 'publish', num: 5, label: '一键发布',  hash: '#pub-confirm' },
+      { key: 'review',  num: 6, label: '复盘',     hash: '#review' },
+    ];
+    const curIdx = steps.findIndex(s => s.key === curKey);
+    const titleTxt = String(itemTitle || PS.S.script?.title || PS.S.cutProject?.title || '').trim();
+    return `<nav class="item-pipe" aria-label="单条内容生产流水线">
+      ${titleTxt ? `<span class="item-pipe-title clip1" title="${PS.esc(titleTxt)}"><span class="pill" style="font-size:10.5px;padding:1px 6px;margin-right:6px">当前产品</span>${PS.esc(titleTxt)}</span>` : ''}
+      <div class="item-pipe-steps">
+        ${steps.map((s, idx) => {
+          const isCur = idx === curIdx;
+          const isDone = curIdx > idx;
+          return `<a class="item-pipe-step ${isCur ? 'on' : isDone ? 'done' : ''}" href="${s.hash}"><i>${isDone ? '✓' : s.num}</i><span>${s.label}</span></a>`;
+        }).join('<span class="item-pipe-arr">→</span>')}
+      </div>
+    </nav>`;
+  };
+
+  function countAwaitingUser() {
+    const list = (PS.S.publishEpisodes && PS.S.publishEpisodes.length) ? PS.S.publishEpisodes : [];
+    let n = 0;
+    for (const ep of list) {
+      if (ep.archived || ep.publishJson?.archived) continue;
+      for (const [pid, t] of Object.entries(ep.tasks || {})) {
+        if (!PS.S.platformStatus?.[pid]?.disabled && t?.state === 'awaiting_user') n++;
+      }
+    }
+    return n;
+  }
+
+  function subTabsFor(ws, active) {
+    const waitN = countAwaitingUser();
+    const activeTopicsN = (PS.S.topics || []).filter(t => !t.trash).length;
+    const kbN = PS.S.kb?.folders?.length || 0;
+    const clientN = (PS.S.clients || []).length;
+
+    if (ws === 'hub') {
+      return [
+        { id: 'dashboard', label: '今日概览', href: '#dashboard', on: ['dashboard', 'home'].includes(active) },
+        { id: 'taskflow',  label: '任务流',   href: '#taskflow',  on: active === 'taskflow' },
+        { id: 'versions',  label: '版本总览', href: '#versions',  on: active === 'versions' },
+      ];
+    }
+    if (ws === 'topic') {
+      return [
+        { id: 'source', label: '日报 · 对标', href: '#source', on: ['source', 'feed', 'chai'].includes(active) },
+        { id: 'pool',   label: '选题与写稿',  href: '#pool',   on: ['pool', 'write', 'audit', 'scripts', 'done'].includes(active), count: activeTopicsN || '' },
+      ];
+    }
+    if (ws === 'cut') {
+      return [
+        { id: 'cut',       label: '剪辑工作台', href: '#cut',       on: ['cut', 'cut-todo', 'cut-done'].includes(active) },
+        { id: 'materials', label: '视觉素材库', href: '#materials', on: active === 'materials' },
+      ];
+    }
+    if (ws === 'watch') {
+      // L2 = 监控总览（默认落地，第一个）+ 游戏列表；L3 = 游戏详情页内渠道 tab（游戏 > 渠道）
+      const games = (PS.S.watchGames || []).map(g => ({
+        id: 'wg-' + g.id,
+        label: g.name,
+        href: '#watch/' + g.id,
+        on: active === 'watch/' + g.id || active.startsWith('watch/' + g.id),
+      }));
+      return [
+        { id: 'wg-over', label: '监控总览', href: '#watch', on: active === 'watch' },
+        ...games,
+      ];
+    }
+    if (ws === 'competitor') {
+      // L2 = 全部动态（默认落地，第一个）+ 竞品列表，随增随删；L3 = 竞品详情页内四维度
+      const base = [
+        ['cmp-td', '天涯明月刀世界', 'td'],
+        ['cmp-nsh', '逆水寒手游', 'nsh'],
+        ['cmp-ys', '原神', 'ys'],
+      ];
+      let extra = [];
+      try { extra = JSON.parse(localStorage.getItem('go_comp_extra') || '[]'); } catch (e) {}
+      const games = base.concat(extra.map(c => ['cmp-' + c.id, c.name, c.id]));
+      return [
+        { id: 'cmp-all', label: '全部动态', href: '#competitor', on: active === 'competitor' },
+        ...games.map(([id, label, key]) => ({
+          id,
+          label,
+          href: '#competitor/' + key,
+          on: active === 'competitor/' + key || active.startsWith('competitor/' + key),
+        })),
+      ];
+    }
+    if (ws === 'players') {
+      return [
+        { id: 'players',       label: '情绪地图', href: '#players',       on: active === 'players' || active === 'players/emotion' },
+        { id: 'players-needs', label: '需求热榜', href: '#players/needs', on: active === 'players/needs' },
+        { id: 'players-hot',   label: '讨论热帖', href: '#players/hot',   on: active === 'players/hot' },
+      ];
+    }
+    if (ws === 'viral') {
+      return [
+        { id: 'viral',        label: '热梗库', href: '#viral',        on: active === 'viral' || active === 'viral/memes' },
+        { id: 'viral-hooks',  label: '钩子库', href: '#viral/hooks',  on: active === 'viral/hooks' },
+        { id: 'viral-titles', label: '标题库', href: '#viral/titles', on: active === 'viral/titles' },
+        { id: 'viral-covers', label: '封面模板', href: '#viral/covers', on: active === 'viral/covers' },
+      ];
+    }
+    if (ws === 'publish') {
+      return [
+        { id: 'publish',      label: '公告录入', href: '#publish',      on: active === 'publish' || active === 'publish/intake' },
+        { id: 'publish-flow', label: '内容流水线', href: '#publish/flow', on: active === 'publish/flow', count: waitN ? `${waitN} 待点发` : '', hot: !!waitN },
+      ];
+    }
+    if (ws === 'activity') {
+      return [
+        { id: 'activity', label: '活动日历', href: '#activity', on: active === 'activity' },
+      ];
+    }
+    if (ws === 'review2') {
+      return [
+        { id: 'review2',        label: '社区看板', href: '#review2',        on: active === 'review2' || active === 'review2/board' },
+        { id: 'review2-review', label: '活动复盘', href: '#review2/review', on: active === 'review2/review' },
+        { id: 'review2-weekly', label: 'AI 周报', href: '#review2/weekly', on: active === 'review2/weekly' },
+      ];
+    }
+    if (ws === 'review') {
+      return [
+        { id: 'review',     label: '同龄复盘 · 抖音分析', href: '#review',     on: active === 'review' },
+        { id: 'conversion', label: '转化归因',            href: '#conversion', on: active === 'conversion' },
+      ];
+    }
+    if (ws === 'ops') {
+      const pendingHi = Number(PS.S.opsOverview?.funnel?.highIntentPending || 0);
+      return [
+        { id: 'ops',        label: '评论雷达 · 转化漏斗', href: '#ops',        on: active === 'ops', count: pendingHi ? `${pendingHi} 待承接` : '', hot: !!pendingHi },
+        { id: 'ops-avatar', label: 'AI 分身控制台',       href: '#ops-avatar', on: active === 'ops-avatar' },
+        { id: 'clients',    label: '咨询客户 CRM',        href: '#clients',    on: active === 'clients', count: clientN || '' },
+      ];
+    }
+    return [
+      { id: 'settings', label: '系统', href: '#settings', on: active === 'settings' },
+    ];
+  }
+
+  // （已移除 demoTrail 组件：正式界面用真实按钮操作，演示路径见《工作台演示说明.md》）
+
+  // ⌘K 全局索引（8 模块 + 关键子页）
+  PS.cmdk = function () {
+    const items = [
+      { label: '中控 · 今日概览', kind: '中控', hash: '#dashboard' },
+      { label: '中控 · 任务流（卡点看板）', kind: '中控', hash: '#taskflow' },
+      { label: '中控 · 版本总览（改期联动）', kind: '中控', hash: '#versions' },
+      { label: '官号监控 · 监控总览（告警）', kind: '官号监控', hash: '#watch' },
+      { label: '官号监控 · 诛仙2手游', kind: '官号监控', hash: '#watch/zhuxian2' },
+      { label: '竞品雷达 · 全部动态', kind: '竞品雷达', hash: '#competitor' },
+      { label: '玩家心声 · 情绪地图', kind: '玩家心声', hash: '#players' },
+      { label: '玩家心声 · 讨论热帖', kind: '玩家心声', hash: '#players/hot' },
+      { label: '玩家心声 · 需求热榜', kind: '玩家心声', hash: '#players/needs' },
+      { label: '宣发生产线 · 公告录入', kind: '宣发生产线', hash: '#publish' },
+      { label: '宣发生产线 · 内容流水线（四件套 + 合规）', kind: '宣发生产线', hash: '#publish/flow' },
+      { label: '爆款工坊 · 热梗库', kind: '爆款工坊', hash: '#viral' },
+      { label: '爆款工坊 · 钩子库 / 标题库 / 封面模板', kind: '爆款工坊', hash: '#viral/hooks' },
+      { label: '活动运营 · 活动日历与二创', kind: '活动运营', hash: '#activity' },
+      { label: '数据中台 · 社区看板', kind: '数据中台', hash: '#review2' },
+      { label: '数据中台 · 活动复盘', kind: '数据中台', hash: '#review2/review' },
+      { label: '数据中台 · AI 周报', kind: '数据中台', hash: '#review2/weekly' },
+    ];
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="cmdk-box"><input type="search" placeholder="搜索模块与页面（回车跳转，⌘K 打开）" autofocus><ul class="cmdk-list"></ul></div>`;
+    const inp = bg.querySelector('input'), ul = bg.querySelector('ul');
+    let list = items, idx = 0;
+    const draw = () => {
+      const q = inp.value.trim().toLowerCase();
+      list = items.filter(x => !q || x.label.toLowerCase().includes(q) || x.kind.toLowerCase().includes(q));
+      idx = Math.min(idx, Math.max(0, list.length - 1));
+      ul.innerHTML = list.length ? list.map((x, i) => `<li class="${i === idx ? 'on' : ''}" data-i="${i}"><span>${PS.esc(x.label)}</span><small class="sub">${PS.esc(x.kind)}</small></li>`).join('') : `<li class="sub">没有匹配的页面</li>`;
+    };
+    const pick = i => { const x = list[i]; if (!x) return; bg.remove(); location.hash = x.hash; };
+    inp.oninput = () => { idx = 0; draw(); };
+    inp.onkeydown = e => {
+      if (e.key === 'ArrowDown') { idx = Math.min(idx + 1, list.length - 1); draw(); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { idx = Math.max(idx - 1, 0); draw(); e.preventDefault(); }
+      if (e.key === 'Enter') pick(idx);
+      if (e.key === 'Escape') bg.remove();
+    };
+    ul.onclick = e => { const li = e.target.closest('[data-i]'); if (li) pick(+li.dataset.i); };
+    bg.onclick = e => { if (e.target === bg) bg.remove(); };
+    document.body.appendChild(bg);
+    draw();
+    inp.focus();
+  };
+
+  // 使用帮助（模块地图）
+  PS.helpModal = function () {
+    const rows = [
+      ['中控', '只读投影：今天要发什么、节点倒计时、各模块待处理数自动汇总'],
+      ['官号监控', '各渠道官号健康度：掉粉/爆文/负向评论自动告警，周度诊断自动出'],
+      ['竞品雷达', '竞品动作四维拆解，可抄建议一键转宣发选题'],
+      ['玩家心声', '社区讨论情绪与需求，热帖转选题'],
+      ['宣发生产线', '公告解析 → 四件套 → 合规 → 多阵地分发'],
+      ['爆款工坊', '热梗采集 → AI 游戏化转换 → 主库滚动'],
+      ['活动运营', '活动日历、二创征集全流程与参与漏斗'],
+      ['数据中台', '社区看板、活动复盘、AI 周报'],
+    ];
+    PS.modal({
+      title: '工作台地图',
+      body: `<div class="stack">
+        <div class="callout-warm" style="font-size:13px;line-height:1.6">8 个模块各管一段：内容决策全链路，从看数据到发内容。</div>
+        ${rows.map(([n, d]) => `<div style="display:flex;gap:12px;align-items:baseline;padding:8px 2px;border-bottom:1px dashed var(--line-soft,#eee)">
+          <b style="font-size:13px;min-width:84px">${n}</b><span class="sub" style="font-size:12.5px;line-height:1.6">${d}</span>
+        </div>`).join('')}
+        <div class="sub" style="font-size:12px;margin-top:6px">快捷键：⌘K / Ctrl+K 全局搜索跳转 · 右上角：搜索、帮助、深浅色切换</div>
+      </div>`,
+      foot: `<button class="btn primary" data-close>知道了</button>`,
+    });
+  };
+
+  // Tooltip & 快捷键
+  document.addEventListener('mousemove', e => {
+    const t = e.target.closest?.('[data-tip]');
+    const el = document.getElementById('tip');
+    if (!el) return;
+    if (!t) { el.style.display = 'none'; return; }
+    el.textContent = t.dataset.tip;
+    el.style.display = 'block';
+    el.style.left = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 14, e.clientX + 14)) + 'px';
+    el.style.top = Math.max(8, Math.min(window.innerHeight - el.offsetHeight - 14, e.clientY + 14)) + 'px';
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); PS.cmdk(); }
+  });
+
+  // 检测是否在原生 Mac App (WKWebView) 中运行，为红绿灯留出呼吸间距并接通顶栏拖拽 / 双击缩放 / Finder 选文件
+  PS.isMacApp = /ParkStudioMacApp/.test(navigator.userAgent);
+  PS.nativePost = function (payload) {
+    try {
+      window.webkit?.messageHandlers?.parkStudio?.postMessage(payload);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  const pendingPickers = new Map();
+  window.__psNativePickResult = function (msg) {
+    if (!msg || !msg.id) return;
+    const resolve = pendingPickers.get(msg.id);
+    if (resolve) {
+      pendingPickers.delete(msg.id);
+      resolve(msg.path || '');
+    }
+  };
+  PS.pickNativePath = function ({ mode = 'file', exts = [] } = {}) {
+    if (!window.webkit?.messageHandlers?.parkStudio) return Promise.resolve('');
+    const id = `pk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    return new Promise(resolve => {
+      pendingPickers.set(id, resolve);
+      PS.nativePost({ action: 'pickPath', requestId: id, mode, exts });
+    });
+  };
+  if (PS.isMacApp) {
+    document.documentElement.classList.add('macos-app');
+    PS.nativePost({ action: 'theme', theme: document.documentElement.dataset.theme || 'dark' });
+    // 原生顶栏任意空白区域左键拖动窗口、双击放大/还原（避开按钮/链接/输入框/胶囊组件）
+    document.addEventListener('mousedown', e => {
+      if (e.button !== 0 || e.clientY > 64) return;
+      if (e.target.closest('button, a, input, select, textarea, label, [role="button"], .lg-pill, .lg-island, .lg-subbar, .lg-menu, .modal-box, .cmdk-box')) return;
+      e.preventDefault();
+      if (e.detail >= 2) {
+        PS.nativePost({ action: 'doubleClick' });
+      } else {
+        PS.nativePost({ action: 'drag' });
+      }
+    });
+  }
+
+  // 物理弹性滑块定位（不销毁顶栏 DOM，切 Tab 丝滑弹过去）
+  function moveThumb(bar, thumb, selector, instant = false) {
+    if (!bar || !thumb) return;
+    const target = bar.querySelector(selector);
+    if (!target) {
+      thumb.classList.remove('ready');
+      return;
+    }
+    if (instant) thumb.classList.add('no-anim');
+    else thumb.classList.remove('no-anim');
+    thumb.style.transform = `translateX(${target.offsetLeft}px)`;
+    thumb.style.width = `${target.offsetWidth}px`;
+    thumb.classList.add('ready');
+    if (instant) {
+      void thumb.offsetWidth;
+      thumb.classList.remove('no-anim');
+    }
+  }
+
+  let chromeMounted = false;
+  let lastWsKey = '';
+
+  PS.rebuildChrome = function () {
+    chromeMounted = false;
+    lastWsKey = '';
+  };
+
+  function ensureChrome() {
+    if (chromeMounted && document.getElementById('chromeTop')) return;
+    chromeMounted = true;
+    document.getElementById('app').innerHTML = `
+      <div class="app">
+        <header class="top-dock" id="chromeTop">
+          <div class="top-dock-row">
+            <div class="top-left">
+              <a class="lg-brand lg-island" href="#dashboard" title="游戏运营中控 · GameOps Console">
+                <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+                  <rect x="2" y="2" width="28" height="28" rx="8" fill="var(--cta-bg)"/>
+                  <rect x="8.5" y="8.5" width="6" height="6" rx="1.8" fill="var(--cta-ink)"/>
+                  <rect x="17.5" y="8.5" width="6" height="6" rx="1.8" fill="var(--accent)"/>
+                  <rect x="8.5" y="17.5" width="6" height="6" rx="1.8" fill="var(--cta-ink)" fill-opacity=".42"/>
+                  <rect x="17.5" y="17.5" width="6" height="6" rx="1.8" fill="var(--cta-ink)" fill-opacity=".82"/>
+                </svg>
+                <b>游戏运营中控</b>
+              </a>
+            </div>
+
+            <nav class="top-center" aria-label="主工作台">
+              <div class="lg-pill" id="mainPill" role="tablist">
+                <span class="lg-thumb" id="mainThumb" aria-hidden="true"></span>
+                ${WS_LIST.map(w => `<button type="button" class="lg-tab" role="tab" data-ws="${w.key}">
+                  ${PS.icon(w.icon)}<span>${w.name}</span><span class="tab-dot" data-badge="${w.key}" hidden></span>
+                </button>`).join('')}
+              </div>
+            </nav>
+
+            <div class="top-right">
+              <button type="button" class="lg-btn lg-island circ" id="cmdkBtn" title="全局搜索：模块与页面 (⌘K)" aria-label="搜索">${PS.icon('search')}</button>
+              <button type="button" class="lg-btn lg-island circ" id="helpQuickBtn" title="使用帮助" aria-label="帮助" style="font-size:13px;font-weight:800">?</button>
+              <button type="button" class="lg-btn lg-island circ" id="themeQuickBtn" title="切换深浅色外观" aria-label="切换深浅色"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg></button>
+            </div>
+          </div>
+          <div class="sub-dock" id="subDock"></div>
+        </header>
+
+        <div class="main">
+          <main class="page" id="main"></main>
+        </div>
+      </div>
+    `;
+
+    document.querySelectorAll('#mainPill [data-ws]').forEach(btn => {
+      btn.onclick = () => {
+        const w = WS_LIST.find(x => x.key === btn.dataset.ws);
+        if (!w) return;
+        // 立刻触发滑块弹性移动，不等路由重绘
+        document.querySelectorAll('#mainPill .lg-tab').forEach(el => el.classList.toggle('on', el === btn));
+        moveThumb(document.getElementById('mainPill'), document.getElementById('mainThumb'), '.lg-tab.on', false);
+        location.hash = w.def;
+      };
+    });
+    document.getElementById('cmdkBtn').onclick = () => PS.cmdk();
+    document.getElementById('helpQuickBtn').onclick = () => PS.helpModal();
+    document.getElementById('themeQuickBtn').onclick = () => PS.toggleTheme();
+
+    window.addEventListener('resize', () => {
+      moveThumb(document.getElementById('mainPill'), document.getElementById('mainThumb'), '.lg-tab.on', true);
+      moveThumb(document.getElementById('subBar'), document.getElementById('subThumb'), '.lg-subtab.on', true);
+    });
+  }
+
+  function updateChromeBadges() {
+    const waitN = countAwaitingUser();
+    const pubBadge = document.querySelector('#mainPill [data-badge="publish"]');
+    if (pubBadge) {
+      pubBadge.hidden = !waitN;
+      pubBadge.textContent = waitN ? String(waitN) : '';
+    }
+    const unread = (PS.S.notifications || []).filter(n => !n.read).length;
+    const bellBadge = document.getElementById('bellBadge');
+    if (bellBadge) {
+      bellBadge.hidden = !unread;
+      bellBadge.textContent = unread ? String(unread) : '';
+    }
+    const sysDot = document.getElementById('sysDot');
+    if (sysDot) sysDot.className = `dot ${PS.backendOnline === false ? 'bad' : (PS.S.daemon.running ? 'live' : 'bad')}`;
+  }
+
+  function syncTopNav(ws, active) {
+    const mainPill = document.getElementById('mainPill');
+    const mainThumb = document.getElementById('mainThumb');
+    const firstRender = !mainThumb.classList.contains('ready');
+    mainPill.querySelectorAll('.lg-tab').forEach(el => {
+      const isOn = el.dataset.ws === ws;
+      el.classList.toggle('on', isOn);
+      el.setAttribute('aria-selected', isOn ? 'true' : 'false');
+    });
+    document.getElementById('sysNavBtn')?.classList.toggle('on', ['settings', 'position', 'clients', 'site', 'kb', 'releases'].includes(active));
+    document.getElementById('moreMenuBtn')?.classList.toggle('on', false);
+    updateChromeBadges();
+    requestAnimationFrame(() => moveThumb(mainPill, mainThumb, '.lg-tab.on', firstRender));
+
+    // Row 2 二级毛玻璃分段栏（同工作台内保持 DOM，切换子页签同样有弹性滑动！）
+    const subDock = document.getElementById('subDock');
+    const subs = subTabsFor(ws, active);
+    if (!subs.length) {
+      subDock.innerHTML = '';
+      lastWsKey = ws;
+      return;
+    }
+    const sameWs = lastWsKey === ws && document.getElementById('subBar');
+    // 子页数量变化（如添加游戏后 L2 多一个 tab）时必须重建，而不是只切高亮
+    const countChanged = sameWs && document.getElementById('subBar').querySelectorAll('.lg-subtab').length !== subs.length;
+    if (sameWs && !countChanged) {
+      const subBar = document.getElementById('subBar');
+      subBar.querySelectorAll('.lg-subtab').forEach(el => {
+        const meta = subs.find(s => s.id === el.dataset.subid);
+        el.classList.toggle('on', !!meta?.on);
+      });
+      requestAnimationFrame(() => moveThumb(subBar, document.getElementById('subThumb'), '.lg-subtab.on', false));
+    } else {
+      subDock.innerHTML = `<div class="lg-subbar" id="subBar" role="tablist">
+        <span class="lg-sub-thumb" id="subThumb" aria-hidden="true"></span>
+        ${subs.map(s => `<a class="lg-subtab ${s.on ? 'on' : ''}" data-subid="${s.id}" href="${s.href}">
+          <span>${PS.esc(s.label)}</span>${s.count ? `<span class="scnt ${s.hot ? 'hot' : ''}">${PS.esc(s.count)}</span>` : ''}
+        </a>`).join('')}
+      </div>`;
+      PS.localizeDom?.(subDock);
+      requestAnimationFrame(() => moveThumb(document.getElementById('subBar'), document.getElementById('subThumb'), '.lg-subtab.on', true));
+    }
+    lastWsKey = ws;
+  }
+
+  // 主外框 Shell（widthMode: '' | 'mid' | 'narrow'）
+  let mainObs = null;
+  PS.shell = function (active, crumbs, inner, widthMode = '') {
+    ensureChrome();
+    PS.localizeDom?.(document.getElementById('chromeTop'));
+    const ws = wsOf(active);
+    PS._lastWs = ws;
+    syncTopNav(ws, active);
+    document.querySelectorAll('.lg-menu,.pop').forEach(p => p.remove());
+    const main = document.getElementById('main');
+    if (mainObs) { mainObs.disconnect(); mainObs = null; }
+    main.className = `page ${widthMode}`.trim();
+    const staticDemo = /\.(github\.io|pages\.dev|netlify\.app)$/.test(location.hostname) || /[?&]demo=1(?:&|$)/.test(location.search);
+    const offlineBar = staticDemo
+      ? `<div class="ps-err-banner" style="margin-bottom:14px;background:#f7f3e8;border:1px solid #e6dcc4;color:#6b5b3e;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.6"><b>演示模式 · 只读</b><span class="sub" style="margin-left:8px">静态展示版：数据与交互为示例，写操作需在本机运行完整版。</span></div>`
+      : PS.backendOnline === false
+      ? `<div class="ps-err-banner danger" style="margin-bottom:14px"><div class="row" style="gap:8px;flex-wrap:wrap"><b>⚠ 本地后端服务未连接</b><span class="sub">当前无法访问本机 FastAPI 服务（${PS.esc(PS.lastSyncError || '请运行 park-studio serve')}）。所有读取与保存操作暂不可用。</span><span class="grow"></span><button type="button" class="btn s" onclick="PS.syncFromBackend().then(()=>PS.route())">重新连接</button></div></div>`
+      : '';
+    main.innerHTML = offlineBar + inner;
+    PS.localizeDom?.(main);
+    if (PS.lang === 'en' && window.MutationObserver) {
+      let busy = false;
+      mainObs = new MutationObserver(() => {
+        if (busy || PS.lang !== 'en') return;
+        busy = true;
+        PS.localizeDom?.(main);
+        busy = false;
+      });
+      mainObs.observe(main, { childList: true, subtree: true });
+    }
+    return main;
+  };
+
+  document.addEventListener('click', e => {
+    document.querySelectorAll('.pop,.lg-menu').forEach(p => { if (!p.parentElement.contains(e.target)) p.remove(); });
+  });
+
+  PS.pages = {};
+  PS.route = function () {
+    const raw = (location.hash || '#dashboard').replace(/^#/, '');
+    const [head, sub, arg] = raw.split('/');
+    const fn = PS.pages[head] || PS.pages.dashboard;
+    fn(sub, arg);
+    window.scrollTo(0, 0);
+  };
+  PS.api = async function (method, url, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `请求失败 (${res.status})`);
+    return data;
+  };
+
+  PS.syncFromBackend = async function () {
+    try {
+      const b = await PS.api('GET', '/api/bootstrap');
+      PS.backendOnline = true;
+      PS.S.vaultStatus = b.vaultStatus;
+      PS.S.chromeStatus = b.chromeStatus;
+      PS.S.agents = b.agents;
+      if (b.newsletterIssue) PS._newsletterIssue = b.newsletterIssue;
+      if (b.savedDaily) PS._savedDaily = b.savedDaily;
+      if (b.devDaily) PS._devDaily = b.devDaily;
+      if (b.chromeStatus) {
+        PS.S.daemon.chromeOnline = !!b.chromeStatus.online;
+        PS.S.daemon.chromePort = b.chromeStatus.port || PS.S.daemon.chromePort;
+      }
+      if (b.platformStatus) {
+        PS.S.platformStatus = { ...PS.S.platformStatus, ...b.platformStatus };
+      }
+      if (Array.isArray(b.publishEpisodes)) {
+        PS.S.publishEpisodes = b.publishEpisodes;
+        // 同步最新 SQLite 发布任务状态到总览 episodes（按 episode 号对齐）
+        for (const pe of b.publishEpisodes) {
+          const hit = PS.S.episodes.find(e => e.episode === pe.episode);
+          if (hit) {
+            hit.dbId = pe.id;
+            hit.videoPath = pe.videoPath;
+            hit.publishJson = pe.publishJson;
+            hit.preflight = pe.preflight;
+            for (const [pid, t] of Object.entries(pe.tasks || {})) {
+              hit.tasks[pid] = { ...(hit.tasks[pid] || {}), ...t, m: t.m || hit.tasks[pid]?.m || null };
+            }
+          }
+        }
+      }
+      if (b.projects) PS.S.projects = b.projects;
+      if (b.launchd) PS.S.launchd = b.launchd;
+      if (b.analytics) PS.S.analytics = b.analytics;
+      if (b.lastMetricsAt) PS.S.daemon.lastMetricsAt = b.lastMetricsAt;
+      PS.S.liveFollowerPlats = Object.keys(b.followersLive || {});
+      if (b.hasLiveFollowers || PS.backendOnline) {
+        // 真实后端在线时完全以 SQLite 实测粉丝为准，彻底清零 data.js 残留演示数字（如旧公众号 19,113）
+        const cleanFollowers = {};
+        for (const pid of PS.PLAT_ORDER) {
+          const dayMap = b.followersLive?.[pid];
+          cleanFollowers[pid] = (dayMap && Object.keys(dayMap).length) ? { ...dayMap } : {};
+        }
+        PS.S.followers = cleanFollowers;
+      }
+      if (b.config) {
+        PS.S.settings = { ...PS.S.settings, ...b.config, modules: { ...PS.S.settings.modules, ...(b.config.modules || {}) } };
+        PS.S.daemon.chromePort = b.config.chromePort || 9333;
+        PS.S.daemon.feishuEnabled = !!b.config.feishuEnabled;
+        PS.S.daemon.feishuWebhook = b.config.feishuWebhook || '';
+        PS.S.daemon.wechatIlinkEnabled = !!b.config.wechatIlinkEnabled;
+      }
+      if (b.vault) {
+        if (b.vault.newsletter?.length) PS.S.sources.newsletter = b.vault.newsletter;
+        if (b.vault.saved?.length) PS.S.sources.saved = b.vault.saved;
+        if (b.vault.writing?.length) PS.S.obsidianNotes = b.vault.writing;
+        if (b.vault.kline?.length) PS.S.sources.klineNotes = b.vault.kline;
+      }
+      if (Array.isArray(b.topics)) {
+        PS.S.topics = b.topics;
+        const aliveTopics = b.topics.filter(t => !t.trash);
+        const kept = PS.S.activeTopicId ? aliveTopics.find(t => t.id === PS.S.activeTopicId) : null;
+        const activeTopic = kept || aliveTopics.find(t => !t.final_at) || aliveTopics[0] || null;
+        if (activeTopic) {
+          PS.S.activeTopicId = activeTopic.id;
+          PS.S.script.id = activeTopic.id;
+          PS.S.script.title = activeTopic.title || '';
+          PS.S.script.body = activeTopic.body || '';
+          PS.S.script.audit = (activeTopic.audit && Array.isArray(activeTopic.audit.revised))
+            ? activeTopic.audit
+            : { value: '', resonance: '', rhythm: '', revised: [] };
+        } else {
+          PS.S.activeTopicId = null;
+          PS.S.script.id = null;
+          PS.S.script.title = '';
+          PS.S.script.body = '';
+          PS.S.script.audit = { value: '', resonance: '', rhythm: '', revised: [] };
+        }
+      }
+      if (b.cutProject) {
+        PS.S.cutProject = { ...PS.S.cutProject, ...b.cutProject };
+        const curT = PS.S.topics?.find(t => t.id === PS.S.activeTopicId && !t.trash);
+        if (curT) {
+          PS.S.cutProject.hooks = Array.isArray(curT.hooks) ? [...curT.hooks] : [];
+          PS.S.cutProject.pickedHook = curT.picked_hook || 0;
+        } else if (!b.cutProject.title) {
+          PS.S.cutProject.hooks = [];
+          PS.S.cutProject.pickedHook = 0;
+        }
+      }
+      if (b.said) PS.S.said = b.said;
+      if (b.clients) PS.S.clients = b.clients;
+      if (b.syncState) PS.S.syncState = b.syncState;
+      if (b.daemonLogs?.length) PS.S.daemonLogs = b.daemonLogs;
+      if (b.positioning && Object.keys(b.positioning).length) PS.S.positioning = b.positioning;
+      PS.S.studioPositioning = b.studioPositioning || null;
+      if (b.benchmarks) PS.S.benchmarks = b.benchmarks;
+      if (b.kb) PS.S.kb = b.kb;
+      if (b.materials) PS.S.materials = b.materials;
+      if (b.cutEnv) PS.S.cutEnv = b.cutEnv;
+      if (b.deps) PS.S.deps = b.deps;
+      if (b.lifecycle) PS.S.lifecycle = b.lifecycle;
+      if (b.pipeline) PS.S.pipeline = b.pipeline;
+      if ('workflowItem' in b) PS.S.workflowItem = b.workflowItem || null;
+      if (Array.isArray(b.workflows)) PS.S.workflows = b.workflows;
+      if (Array.isArray(b.inbox)) PS.S.inbox = b.inbox;
+      if (b.cliAdapters) PS.S.cliAdapters = b.cliAdapters;
+      if (b.opsOverview) PS.S.opsOverview = b.opsOverview;
+      if (b.proactive) PS.S.proactive = b.proactive;
+      PS.S.needsOnboarding = !!b.needsOnboarding;
+      PS.lastSyncError = '';
+      PS.save();
+    } catch (e) {
+      PS.backendOnline = false;
+      PS.lastSyncError = e?.message || '无法连接本机后端';
+    }
+  };
+
+  PS.setActivePubEp = function (id) {
+    if (id) PS.S.activePubEpId = id;
+  };
+
+  PS.openOnboarding = function (initialStep = 1) {
+    let step = initialStep; // 1: platforms | 2: agents & exec | 3: dependencies
+    const selected = new Set(PS.activePlats());
+    let pickedAi = PS.S.settings.aiBackend || 'gemini-api';
+    let pickedCutAi = PS.S.settings.cutAgentBackend || 'inherit';
+    let allowExec = !!PS.S.settings.cutAgentAllowExec;
+    let depsState = PS.S.deps || null;
+    let depJob = null;
+    let depTimer = null;
+
+    const corePlats = PS.PLAT_ORDER.filter(p => !['tiktok', 'instagram', 'threads', 'linkedin', 'meta'].includes(p));
+    const globalPlats = PS.PLAT_ORDER.filter(p => ['tiktok', 'instagram', 'threads', 'linkedin', 'meta'].includes(p));
+    const PRESETS = {
+      cn4: ['douyin', 'xhs', 'bilibili', 'channels'],
+      cn5: ['douyin', 'xhs', 'bilibili', 'channels', 'wechat'],
+      mix7: ['douyin', 'xhs', 'bilibili', 'channels', 'youtube', 'x', 'wechat'],
+      global5: ['youtube', 'x', 'tiktok', 'instagram', 'linkedin'],
+      all12: [...PS.PLAT_ORDER],
+      none: [],
+    };
+    const agents = PS.S.agents || {};
+
+    const renderGrid = list => list.map(pid => {
+      const p = PS.PLATFORMS[pid];
+      const on = selected.has(pid);
+      return `<button type="button" data-ob-plat="${pid}" class="row" style="text-align:left;padding:9px 11px;border-radius:10px;border:1.5px solid ${on ? 'var(--accent)' : 'var(--line)'};background:${on ? 'color-mix(in srgb,var(--accent-soft) 45%,var(--surface))' : 'var(--surface)'};cursor:pointer;gap:8px;width:100%;transition:all .15s">
+        ${PS.plogo(pid, 20)}
+        <span class="min0 grow" style="display:flex;flex-direction:column;gap:1px">
+          <b style="font-size:12.5px;color:var(--ink)">${PS.esc(p.name)}</b>
+          <span class="sub" style="font-size:10.5px">${PS.esc(p.mode || '')}</span>
+        </span>
+        <span class="pill ${on ? 'accent' : ''}" style="font-size:10.5px;padding:1px 6px">${on ? '✓ 已选' : '未选'}</span>
+      </button>`;
+    }).join('');
+
+    const obBenchmarks = (PS.S.benchmarks?.tracked || []).map(x => ({
+      name: x.name,
+      platform: x.platform,
+      url: x.url,
+      kind: x.kind || 'benchmark',
+      followers: x.followers || 0,
+    }));
+
+    const stepBody = () => {
+      const stepper = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        ${[
+          [1, '1. 选择发布平台'],
+          [2, '2. 分配写稿与剪辑 Agent'],
+          [3, '3. 填入对标账号'],
+          [4, '4. 一次性装齐本地依赖'],
+        ].map(([n, lab]) => `<button type="button" data-ob-step="${n}" class="btn s ${step === n ? 'primary' : ''}">${lab}</button>`).join('')}
+      </div>`;
+
+      if (step === 1) {
+        return `${stepper}
+        <div class="callout-warm" style="font-size:13px;line-height:1.6">
+          <b>支持 12 个平台，但不需要全填。</b><br>
+          你平时只发 3 个或 5 个平台，就只勾那几个；没选的平台会自动隐藏，不会出现在大屏、体检或发布队列里，随时都能在「● 系统」里增减。
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <span class="sub" style="font-size:12px;font-weight:600">常用组合一键套用：</span>
+          <button type="button" class="btn s" data-ob-preset="cn4">国内 4 家</button>
+          <button type="button" class="btn s" data-ob-preset="cn5">国内 5 家（+ 公众号）</button>
+          <button type="button" class="btn s" data-ob-preset="mix7">国内 + 出海 7 家</button>
+          <button type="button" class="btn s" data-ob-preset="global5">纯出海 5 家</button>
+          <button type="button" class="btn s" data-ob-preset="all12">全部 12 家</button>
+          <button type="button" class="btn s" data-ob-preset="none">清空重选</button>
+        </div>
+        <div class="stack tight">
+          <div class="row"><b style="font-size:13px">中文与主流平台（7 家）</b><span class="grow"></span><span class="pill accent" id="obCount">已选 ${selected.size} / ${PS.PLAT_ORDER.length} 个平台</span></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px">${renderGrid(corePlats)}</div>
+        </div>
+        <div class="stack tight">
+          <b style="font-size:13px">海外扩展平台（5 家）</b>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px">${renderGrid(globalPlats)}</div>
+        </div>`;
+      }
+
+      if (step === 2) {
+        return `${stepper}
+        <div class="callout-warm" style="font-size:13px;line-height:1.6">
+          <b>让本地全能 CLI Agent 直接在 App 内帮你完成剪辑、动效与做封面。</b><br>
+          写稿/拆解可以用轻快的 Gemini API 或任意兼容 API；真正的花字、B-roll 动效剪辑与封面生成，可以指定本机的 <b>Claude Code / Codex / Gemini CLI</b> 直接动手执行。
+        </div>
+        <div class="card stack tight" style="background:var(--sunk);border:0">
+          <b style="font-size:13.5px">① 写稿 & 选题 Agent（拆解、写稿、审稿、中→英适配）</b>
+          <div class="seg" style="flex-wrap:wrap">
+            ${[
+              ['gemini-api', 'Gemini API'],
+              ['agy', 'Antigravity'],
+              ['gemini', 'Gemini CLI'],
+              ['claude', 'Claude Code'],
+              ['codex', 'Codex'],
+              ['api', '可选 API'],
+            ].map(([id, lab]) => `<button type="button" class="${pickedAi === id ? 'on' : ''}" data-ob-ai="${id}">${lab}${agents[id]?.installed ? ' ✓' : ''}</button>`).join('')}
+          </div>
+        </div>
+        <div class="card stack tight" style="background:var(--sunk);border:0">
+          <b style="font-size:13.5px">② 全能剪辑 & 封面 Agent（动效精剪、B-roll、3 比例封面）</b>
+          <div class="seg" style="flex-wrap:wrap">
+            ${[
+              ['inherit', '跟随写稿 Agent'],
+              ['claude', 'Claude Code'],
+              ['codex', 'Codex'],
+              ['gemini', 'Gemini CLI'],
+              ['agy', 'Antigravity'],
+              ['custom', '自定义命令'],
+            ].map(([id, lab]) => `<button type="button" class="${pickedCutAi === id ? 'on' : ''}" data-ob-cutai="${id}">${lab}${agents[id]?.installed ? ' ✓' : ''}</button>`).join('')}
+          </div>
+          <label class="row" style="gap:9px;margin-top:8px;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--line);cursor:pointer;font-size:13px">
+            <input type="checkbox" id="obAllowExec" ${allowExec ? 'checked' : ''} style="accent-color:var(--accent);width:16px;height:16px">
+            <span><b>允许剪辑 Agent 在视频工程目录内读写文件并执行本地剪辑/封面脚本</b><br><span class="sub" style="font-size:11.5px">工作目录严格锁死在当前期次文件夹内，绝不触碰 Obsidian 与系统其他目录。</span></span>
+          </label>
+        </div>`;
+      }
+
+      if (step === 3) {
+        return `${stepper}
+        <div class="callout-warm" style="font-size:13px;line-height:1.6">
+          <b>先填 3~10 个对标或老师账号，工作台每天自动追踪他们的最新爆款。</b><br>
+          直接粘贴抖音 / 小红书 / B 站 / YouTube / X 的<b>主页链接、手机分享文案，或任意一条视频链接</b>，会自动反查作者主页（也可以稍后在「对标爆款库」里随时增删）。
+        </div>
+        <div class="card stack tight" style="background:var(--sunk);border:0">
+          <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
+            <div class="grow" style="min-width:220px">
+              <label class="sub" style="display:block;font-size:11.5px;margin-bottom:3px">主页链接 / 分享口令 / 单条视频链接</label>
+              <input type="text" id="obBmInput" placeholder="https://www.douyin.com/video/... 或主页链接 / @handle">
+            </div>
+            <div style="min-width:110px">
+              <label class="sub" style="display:block;font-size:11.5px;margin-bottom:3px">角色</label>
+              <select id="obBmKind"><option value="benchmark">对标账号</option><option value="teacher">老师账号</option></select>
+            </div>
+            <button type="button" class="btn primary s" id="obBmAdd" style="height:36px">+ 识别并添加</button>
+          </div>
+          <div id="obBmMsg" class="sub" style="font-size:12px"></div>
+          ${obBenchmarks.length ? `<div class="stack tight" style="margin-top:6px">
+            <b style="font-size:12.5px">已添加（${obBenchmarks.length} 个）：</b>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              ${obBenchmarks.map((b, i) => `<span class="pill" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px">
+                ${PS.plogo(b.platform || 'douyin', 13)}
+                ${b.kind === 'teacher' ? '<span style="font-size:10px;color:var(--accent);font-weight:700">老师</span>' : ''}
+                <b>${PS.esc(b.name || b.url)}</b>
+                <button type="button" class="link-muted" data-ob-bmdel="${i}" style="font-size:11px">×</button>
+              </span>`).join('')}
+            </div>
+          </div>` : '<div class="sub" style="font-size:12px;padding:4px 0">暂未添加对标账号（可现在贴 1~3 个，或先点下一步跳过）。</div>'}
+        </div>`;
+      }
+
+      const items = depsState?.items || [];
+      const missingN = (depsState?.missingInstallable || []).length;
+      return `${stepper}
+      <div class="callout-warm" style="font-size:13px;line-height:1.6">
+        <b>一次性检查并安装全部本地工具，真正做到 Standalone 开箱即用。</b><br>
+        装好 FFmpeg、Whisper 和 yt-dlp 后，下载素材、离线转写、粗剪、封面和 12 平台填表都能 100% 在本地闭环。
+      </div>
+      <div class="card stack tight" style="background:var(--sunk);border:0">
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <b style="font-size:13.5px">本机核心依赖体检</b>
+          <span class="grow"></span>
+          <button type="button" class="btn s" id="obRecheckDeps">重新检测</button>
+          ${missingN ? `<button type="button" class="btn primary s" id="obInstallDeps" ${depJob?.state === 'running' ? 'disabled' : ''}>⚡ 一键安装 ${missingN} 个缺失依赖</button>` : '<span class="pill good">✓ 可自动安装的依赖已全部就绪</span>'}
+        </div>
+        ${items.length ? items.map(it => `<div class="row" style="padding:8px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--line-soft);gap:10px">
+          <div class="min0 grow">
+            <div class="row" style="gap:6px"><b style="font-size:13px">${PS.esc(it.name)}</b>${it.required ? '' : '<span class="pill" style="font-size:10px;padding:0 5px">可选</span>'}</div>
+            <div class="sub" style="font-size:11.5px">${PS.esc(it.role)}</div>
+          </div>
+          ${it.installed
+            ? '<span class="pill good">✓ 已安装</span>'
+            : `<span class="pill wait">缺失 · <code class="mono">${PS.esc(it.hint)}</code></span>`}
+        </div>`).join('') : '<div class="sub" style="padding:12px">正在体检本机依赖…</div>'}
+        ${depJob ? `<div class="stack tight" style="margin-top:8px">
+          <div class="row"><span class="pill ${depJob.state === 'done' ? 'good' : depJob.state === 'failed' ? 'warn' : 'accent'}">${depJob.state === 'running' ? '正在安装依赖…' : depJob.state === 'done' ? '安装完成 ✓' : '安装出错'}</span></div>
+          <pre class="codebox" style="max-height:150px;font-size:11.5px">${PS.esc((depJob.logs || []).join('\n'))}</pre>
+        </div>` : ''}
+      </div>`;
+    };
+
+    PS.modal({
+      title: '游戏运营中控 · Standalone 全闭环引导设置',
+      wide: true,
+      body: `<div class="stack" id="obBodyHost">${stepBody()}</div>`,
+      foot: `<button class="btn" id="obSkip">稍后再说</button><span class="grow"></span><button class="btn" id="obPrev" style="display:none">上一步</button><button class="btn primary" id="obNext">下一步：分配 Agent ›</button>`,
+      onOpen(mb, close) {
+        const stopDepPoll = () => { if (depTimer) { clearInterval(depTimer); depTimer = null; } };
+        const fetchDeps = async () => {
+          try {
+            depsState = await PS.api('GET', '/api/deps');
+            PS.S.deps = depsState;
+            if (step === 4) render();
+          } catch (e) {}
+        };
+        if (!depsState || initialStep === 4) fetchDeps();
+
+        const render = () => {
+          const host = mb.querySelector('#obBodyHost');
+          if (!host) return;
+          host.innerHTML = stepBody();
+          const prevBtn = mb.querySelector('#obPrev');
+          const nextBtn = mb.querySelector('#obNext');
+          prevBtn.style.display = step > 1 ? '' : 'none';
+          if (step === 1) nextBtn.textContent = '下一步：分配 Agent ›';
+          else if (step === 2) nextBtn.textContent = '下一步：填入对标账号 ›';
+          else if (step === 3) nextBtn.textContent = '下一步：检查本地依赖 ›';
+          else nextBtn.textContent = selected.size ? `完成配置，进入工作台（已选 ${selected.size} 平台）` : '完成配置，进入工作台';
+
+          host.querySelectorAll('[data-ob-step]').forEach(b => b.onclick = () => {
+            step = +b.dataset.obStep;
+            if (step === 4 && !depsState) fetchDeps();
+            render();
+          });
+          host.querySelector('#obBmAdd')?.addEventListener('click', async e => {
+            const btn = e.currentTarget;
+            const raw = (host.querySelector('#obBmInput')?.value || '').trim();
+            const kind = host.querySelector('#obBmKind')?.value || 'benchmark';
+            const msg = host.querySelector('#obBmMsg');
+            if (!raw) return PS.toast('请先粘贴主页或视频链接', 'warn');
+            btn.disabled = true; btn.textContent = '识别中…';
+            if (msg) msg.textContent = '正在识别作者 Profile…';
+            try {
+              const r = await PS.api('POST', '/api/benchmarks/accounts/resolve', { input: raw });
+              if (!obBenchmarks.some(x => x.url === r.url)) {
+                obBenchmarks.push({
+                  name: r.name || r.externalId || '对标账号',
+                  platform: r.platform || 'douyin',
+                  url: r.url,
+                  kind,
+                  followers: r.followers || 0,
+                });
+              }
+              PS.toast(`已识别${r.fromVideo ? '（来自视频）' : ''}：${r.name || r.url} ✓`, 'good');
+              render();
+            } catch (err) {
+              btn.disabled = false; btn.textContent = '+ 识别并添加';
+              if (msg) msg.innerHTML = `<span style="color:var(--warn)">${PS.esc(err.message || '识别失败')}</span>`;
+            }
+          });
+          host.querySelectorAll('[data-ob-bmdel]').forEach(b => b.onclick = () => {
+            obBenchmarks.splice(+b.dataset.obBmdel, 1);
+            render();
+          });
+          host.querySelectorAll('[data-ob-plat]').forEach(btn => btn.onclick = () => {
+            const pid = btn.dataset.obPlat;
+            if (selected.has(pid)) selected.delete(pid); else selected.add(pid);
+            render();
+          });
+          host.querySelectorAll('[data-ob-preset]').forEach(btn => btn.onclick = () => {
+            selected.clear();
+            for (const p of (PRESETS[btn.dataset.obPreset] || [])) selected.add(p);
+            render();
+          });
+          host.querySelectorAll('[data-ob-ai]').forEach(btn => btn.onclick = () => { pickedAi = btn.dataset.obAi; render(); });
+          host.querySelectorAll('[data-ob-cutai]').forEach(btn => btn.onclick = () => { pickedCutAi = btn.dataset.obCutai; render(); });
+          host.querySelector('#obAllowExec')?.addEventListener('change', e => { allowExec = !!e.target.checked; });
+          host.querySelector('#obRecheckDeps')?.addEventListener('click', fetchDeps);
+          host.querySelector('#obInstallDeps')?.addEventListener('click', async () => {
+            try {
+              const r = await PS.api('POST', '/api/deps/install', {});
+              depJob = r.job;
+              render();
+              stopDepPoll();
+              depTimer = setInterval(async () => {
+                try {
+                  const st = await PS.api('GET', `/api/cut/jobs/${depJob.id}`);
+                  depJob = st;
+                  if (st.state !== 'running') {
+                    stopDepPoll();
+                    await fetchDeps();
+                  }
+                  render();
+                } catch (err) { stopDepPoll(); }
+              }, 1100);
+            } catch (err) {
+              PS.toast(err.message || '安装启动失败', 'warn');
+            }
+          });
+        };
+
+        render();
+        mb.querySelector('#obPrev').onclick = () => { if (step > 1) { step--; render(); } };
+        mb.querySelector('#obSkip').onclick = async () => {
+          stopDepPoll();
+          PS.S.needsOnboarding = false;
+          PS.S.settings.onboardingDone = true;
+          await PS.api('PUT', '/api/settings', { onboardingDone: true }).catch(() => {});
+          PS.save();
+          close();
+        };
+        mb.querySelector('#obNext').onclick = async e => {
+          if (step < 4) {
+            step++;
+            if (step === 4) fetchDeps();
+            render();
+            return;
+          }
+          stopDepPoll();
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = '正在保存配置…';
+          try {
+            const r = await PS.api('POST', '/api/onboarding/complete', {
+              platforms: [...selected],
+              aiBackend: pickedAi,
+              cutAgentBackend: pickedCutAi,
+              cutAgentAllowExec: allowExec,
+              benchmarks: obBenchmarks,
+            });
+            if (r.platformStatus) PS.S.platformStatus = { ...PS.S.platformStatus, ...r.platformStatus };
+            if (r.config) PS.S.settings = { ...PS.S.settings, ...r.config };
+            if (r.benchmarks) PS.S.benchmarks = r.benchmarks;
+            if (r.daemonLogs) PS.S.daemonLogs = r.daemonLogs;
+            PS.S.needsOnboarding = false;
+            PS.save();
+            close();
+            PS.toast(`配置已保存：${r.enabled.length} 平台${r.benchmarksAdded ? ` · ${r.benchmarksAdded} 个对标账号` : ''} ✓`, 'good');
+            PS.route();
+          } catch (err) {
+            PS.toast(err.message || '保存失败', 'warn');
+            btn.disabled = false;
+            render();
+          }
+        };
+      },
+    });
+  };
+
+  // SSE Live Canvas 实时事件联动（外部 Agent 通过 MCP 操作时，桌面面板自动刷新并切到预览）
+  PS.liveConnected = false;
+  let liveES = null;
+  PS.connectLiveEvents = function () {
+    if (liveES || typeof EventSource === 'undefined' || location.search.includes('nosse=1')) return;
+    try {
+      liveES = new EventSource('/api/events');
+      liveES.addEventListener('hello', () => { PS.liveConnected = true; });
+      const onAgentEvent = async e => {
+        let ev = {};
+        try { ev = JSON.parse(e.data || '{}'); } catch (_) {}
+        if (ev.episodeId) PS.setActivePubEp(ev.episodeId);
+        await PS.syncFromBackend();
+        if (ev.toast) PS.toast(`🤖 ${ev.toast}`, 'good');
+        const activeEl = document.activeElement;
+        const isTyping = activeEl && ['INPUT', 'TEXTAREA'].includes(activeEl.tagName);
+        if (ev.autoFocus && ev.route && !isTyping && location.hash !== ev.route) {
+          location.hash = ev.route;
+        } else if (!isTyping) {
+          PS.route();
+        }
+      };
+      ['item_started', 'titles_ready', 'decisions_applied', 'editroom_handoff', 'package_ready', 'publish_ready', 'stage_changed', 'inbox_updated'].forEach(t => {
+        liveES.addEventListener(t, onAgentEvent);
+      });
+      liveES.onerror = () => { PS.liveConnected = false; };
+    } catch (_) {}
+  };
+
+  PS.boot = async function () {
+    window.addEventListener('hashchange', PS.route);
+    if (!location.hash || location.hash === '#home') location.hash = '#dashboard';
+    await PS.syncFromBackend();
+    PS.route();
+    PS.connectLiveEvents();
+    if (PS.S.needsOnboarding) {
+      setTimeout(() => PS.openOnboarding(), 180);
+    }
+  };
+})();

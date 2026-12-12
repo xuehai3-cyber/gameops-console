@@ -1,0 +1,2 @@
+本仓库基于 zinan92/park-studio（MIT License）改造。
+上游版权归原作者所有；本项目在原基础上修改界面文案、导航结构，并新增「官号监控」工作台（src/park_studio/static/js/pages-watch.js）。
