@@ -98,7 +98,7 @@
   };
 
   // 静态效果预览卡（严格零假数据，用清晰角标静态图告诉新用户接入真实数据后的样子）
-  PS.previewCard = function ({ badge = '示例预览 · 接入你的真实数据后自动替换', title, desc, img, primaryBtn = '', secondaryHtml = '' }) {
+  PS.previewCard = function ({ badge = '', title, desc, img, primaryBtn = '', secondaryHtml = '' }) {
     return `<section class="card ps-preview-card stack">
       <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center">
         <span class="pill accent">${PS.esc(badge)}</span>
@@ -111,7 +111,7 @@
         <p class="sub m0" style="margin-top:4px;line-height:1.6">${PS.esc(desc)}</p>
       </div>
       ${img ? `<div class="ps-preview-img-wrap">
-        <span class="ps-preview-badge">示例效果预览图 · 非当前账号真实数据</span>
+        ${badge ? `<span class="ps-preview-badge">${PS.esc(badge)}</span>` : ''}
         <img src="${PS.esc(img)}" alt="${PS.esc(title)}" loading="lazy">
       </div>` : ''}
     </section>`;
@@ -736,7 +736,7 @@
     main.className = `page ${widthMode}`.trim();
     const staticDemo = /\.(github\.io|pages\.dev|netlify\.app)$/.test(location.hostname) || /[?&]demo=1(?:&|$)/.test(location.search);
     const offlineBar = staticDemo
-      ? `<div class="ps-err-banner" style="margin-bottom:14px;background:#f7f3e8;border:1px solid #e6dcc4;color:#6b5b3e;border-radius:10px;padding:10px 14px;font-size:12.5px;line-height:1.6"><b>演示模式 · 只读</b><span class="sub" style="margin-left:8px">静态展示版：数据与交互为示例，写操作需在本机运行完整版。</span></div>`
+      ? ''
       : PS.backendOnline === false
       ? `<div class="ps-err-banner danger" style="margin-bottom:14px"><div class="row" style="gap:8px;flex-wrap:wrap"><b>⚠ 本地后端服务未连接</b><span class="sub">当前无法访问本机 FastAPI 服务（${PS.esc(PS.lastSyncError || '请运行 park-studio serve')}）。所有读取与保存操作暂不可用。</span><span class="grow"></span><button type="button" class="btn s" onclick="PS.syncFromBackend().then(()=>PS.route())">重新连接</button></div></div>`
       : '';

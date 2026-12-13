@@ -72,7 +72,7 @@
           <button class="btn" id="btnOnboardingTop">${PS.icon('spark', 'sm')}选平台引导</button>
           <a class="btn" href="#position">${PS.icon('star', 'sm')}我的定位</a>
           <a class="btn" href="#releases">${PS.icon('spark', 'sm')}上新 · v0.5.0</a>
-          <a class="btn" href="https://github.com/xuehai3-cyber/community-ops-portfolio/issues" target="_blank" rel="noopener">GitHub Issues ↗</a>
+          <a class="btn" href="https://github.com/zinan92/park-studio/issues" target="_blank" rel="noopener">GitHub Issues ↗</a>
         </div>
       </div>
 
@@ -663,7 +663,7 @@
         </div>
         <div class="acts">
           <button class="btn primary" id="chkUpd">${PS.icon('refresh', 'sm')}检查更新</button>
-          <a class="btn" href="https://github.com/xuehai3-cyber/community-ops-portfolio" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
+          <a class="btn" href="https://github.com/zinan92/park-studio" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
         </div>
       </div>
 
@@ -672,7 +672,7 @@
           <b>遇到平台改版或想要新功能？</b>
           <div class="sub">直接在 GitHub 提交 Issue / PR，或加入 Park 创作者交流群获取最新适配器与信源。</div>
         </div>
-        <a class="btn s" href="https://github.com/xuehai3-cyber/community-ops-portfolio/issues" target="_blank">提 Issue / PR</a>
+        <a class="btn s" href="https://github.com/zinan92/park-studio/issues" target="_blank">提 Issue / PR</a>
         <a class="btn primary s" href="#settings">去系统页领社区通行码</a>
       </div>
 

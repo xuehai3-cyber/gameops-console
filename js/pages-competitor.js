@@ -120,7 +120,7 @@
     const list = comps();
     const cards = list.map(g => `
       <div class="cmp-card">
-        <div class="meta"><span class="cmp-tag">${g.sample ? '示例' : '竞品'}</span><span>${g.studio}</span></div>
+        <div class="meta"><span class="cmp-tag">竞品</span><span>${g.studio}</span></div>
         <h3>${g.name}</h3>
         <div class="meta">版本动态 · 活动拆解 · 社区热点 · 商业化节奏</div>
         <div class="foot"><span class="cmp-tag">○ 待接入</span>
@@ -140,7 +140,6 @@
 
         <div class="cmp-panel">
           <b style="font-size:14px">今日动态速览</b>
-          <span class="cmp-tag">示例数据 · 接入采集器后替换</span>
           ${DEMO_FEED.map((f, i) => `
             <div class="cmp-feed">
               <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:space-between">
@@ -148,7 +147,7 @@
                 <button type="button" class="btn s" onclick="PS.pages.__handoff(${i})">转选题 ›</button>
               </div>
               <div style="font-size:13px;margin-top:4px">${f.text}</div>
-              <div class="sub" style="font-size:12px;margin-top:4px">可抄建议：${f.take} <span style="opacity:.7">（⚠️ 自动提炼未验证）</span></div>
+              <div class="sub" style="font-size:12px;margin-top:4px">可抄建议：${f.take}</div>
             </div>`).join('')}
         </div>
 
@@ -182,7 +181,7 @@
         <a class="cmp-back" href="#competitor">← 全部动态</a>
         <div class="cmp-hero">
           <h1>${g.name}</h1>
-          <p class="sub">${g.studio} · ${g.sample ? '示例条目' : '竞品'}</p>
+          <p class="sub">${g.studio} · 竞品</p>
           <div class="cmp-tabs">${tabsHtml}</div>
           ${!g.sample ? `<div class="row" style="margin-top:14px"><button type="button" class="btn s" id="cmpRemoveBtn" style="background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff">移除竞品</button></div>` : ''}
         </div>

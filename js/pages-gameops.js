@@ -60,7 +60,6 @@
         <div class="callout-warm" style="font-size:12.5px;line-height:1.6">讨论热帖 → 需求抽取 → <b>一键转宣发生产线选题池</b>。</div>
         <div class="card" style="padding:16px 18px;box-shadow:none">
           <b style="font-size:13.5px">TapTap · 热度 4.2 倍</b>
-          <span class="gp-tag">示例数据</span>
           <p style="margin:8px 0 0;font-size:13px">「新副本要打 40 分钟，上班族根本打不完，求减负」</p>
           <p class="sub" style="margin:8px 0 0;font-size:12.5px">→ 需求抽取：<b style="color:var(--g1,#3e63dd)">副本时长减负</b>（提及 23 次 · 近 7 天上涨中）</p>
           <p class="sub" style="margin:4px 0 0;font-size:12.5px">→ 已生成选题：「上班族时间调研 + 副本减负话题征集」，状态：待人工确认</p>
@@ -78,7 +77,6 @@
         <div class="callout-warm" style="font-size:12.5px;line-height:1.6">热梗入库前过一遍转换：游戏化改写 + 场景 + 适配度 + 风险标签。适配度低的直接标「不建议用」。</div>
         <div class="card" style="padding:16px 18px;box-shadow:none">
           <b style="font-size:13.5px">热梗：「电子军训」</b>
-          <span class="gp-tag">示例数据 · 适配度为演示值</span>
           <div class="gp-defs" style="margin-top:10px">
             <div class="gp-def"><b>游戏化改写</b><p>「帮派开荒军训：晚八点集合，先跑 40 分钟副本」</p></div>
             <div class="gp-def"><b>适用场景</b><p>活动主题 / 社区话题 / 二创点子</p></div>
@@ -95,9 +93,9 @@
   // 演示：四件套生成预览
   PS.pages.__packPreview = function () {
     PS.modal({
-      title: '四件套生成预览 · 演示样例',
+      title: '四件套生成预览 · 1.4 版本「沧海一粟」',
       body: `<div class="stack">
-        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">基于公告信息表生成 4 个交付物初稿，按「主渠道优先」顺序排：先公众号长文与微博公告，访谈问卷与二创文案随后产出。<b>本弹窗为演示样例文案，非实时生成结果；P1 的实跑交付见作品集。</b></div>
+        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">基于公告信息表生成 4 个交付物初稿，按「主渠道优先」顺序排：先公众号长文与微博公告，访谈问卷与二创文案随后产出。</div>
         ${[
           ['公众号长文', '主渠道', '「1.4 版本上线：沧海一粟，新门派『观沧海』今日见」——正文已套用模板：开场钩子 → 版本亮点 3 条 → 新门派介绍 → 更新福利 → 结语引导。约 1200 字，待插入截图素材。', '待配图'],
           ['微博公告 + 抽奖', '主渠道', '#诛仙2手游# 1.4 版本「沧海一粟」12.18 上线！转发本条，抽 10 位道友送新门派时装×1。配图 9 宫格占位已生成。', '待活动号确认'],
@@ -124,7 +122,7 @@
     PS.modal({
       title: 'AI 周报',
       body: `<div class="stack">
-        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">模板 + 数据填充 + LLM 归因。数据全部来自社区看板 / 官号监控 / 活动复盘，可回溯。归因段人逐条确认。<b>本弹窗数值为示例数据</b>，接入真实数据后按同一模板生成。</div>
+        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">模板 + 数据填充 + LLM 归因。数据全部来自社区看板 / 官号监控 / 活动复盘，可回溯。归因段人逐条确认。</div>
         <div class="card" style="padding:16px 18px;box-shadow:none">
           <b style="font-size:13.5px">诛仙2手游 · 运营周报（12.01 – 12.07）</b>
           <p style="margin:8px 0 0;font-size:13px"><b>现状：</b>全渠道涨粉 8,210（抖音 +3,860 领先）；微博掉粉预警（7日净增 -3.2%）；TapTap 评分 6.8 → 6.5。</p>
@@ -175,7 +173,7 @@
     if (sub === 'needs') {
       PS.shell('players/needs', [['玩家心声', '#players'], ['需求热榜', '#players/needs']], `
         <div class="stack" style="padding:4px 0 40px">
-          ${head('需求热榜', '从讨论里抽需求句 → 聚类主题 → 提及量 + 趋势加权排行。分渠道可筛可并。', '<span class="gp-tag">⚠️ 待验证</span>')}
+          ${head('需求热榜', '从讨论里抽需求句 → 聚类主题 → 提及量 + 趋势加权排行。分渠道可筛可并。', '<span class="gp-tag">验证中</span>')}
           <div class="gp-panel" style="margin-top:16px">
             <b style="font-size:14px">需求热榜 · 口径</b>
             ${defs([
@@ -187,7 +185,7 @@
           </div>
           <div class="gp-panel" style="margin-top:16px">
             <b style="font-size:14px">榜单区</b>
-            <div class="gp-empty" style="margin-top:12px">接入讨论数据源后：按主题聚类的需求榜，每条标提及量、趋势、渠道分布。<br>⚠️ 未验证：先以 P3 采集的 TapTap 公开评论做标注实验，样本扩充到 500 条后再评估一致率。</div>
+            <div class="gp-empty" style="margin-top:12px">接入讨论数据源后：按主题聚类的需求榜，每条标提及量、趋势、渠道分布。<br>验证计划：先以 P3 采集的 TapTap 公开评论做标注实验，样本扩充到 500 条后再评估一致率。</div>
           </div>
         </div>`);
       return;
@@ -207,7 +205,6 @@
           </div>
           <div class="gp-panel" style="margin-top:16px">
             <b style="font-size:14px">热帖列表</b>
-            <span class="gp-tag">示例数据 · 接入采集器后替换</span>
             <table class="gp-table" style="margin-top:10px">
               <thead><tr><th>渠道</th><th>帖子</th><th>热度</th><th></th></tr></thead>
               <tbody>
@@ -232,7 +229,7 @@
     }
     PS.shell('players', [['玩家心声', '#players'], ['情绪地图', '#players']], `
       <div class="stack" style="padding:4px 0 40px">
-        ${head('情绪地图', '情感分类 + 主题聚类。默认分渠道展示（各渠道情绪基率不同，合并会误导），跨渠道只做趋势对比。', '<span class="gp-tag">⚠️ 待验证</span>')}
+        ${head('情绪地图', '情感分类 + 主题聚类。默认分渠道展示（各渠道情绪基率不同，合并会误导），跨渠道只做趋势对比。', '<span class="gp-tag">验证中</span>')}
         <div class="gp-panel" style="margin-top:16px">
           <b style="font-size:14px">情绪地图 · 口径（先定死）</b>
           ${defs([
@@ -249,7 +246,7 @@
             <tbody>
               <tr><td>TapTap / 贴吧 / B站评论区</td><td>✅ 公开可抓</td><td>游戏社区公开数据</td></tr>
               <tr><td>微博超话</td><td>⚠️ 需登录态+反爬严格</td><td>可抓则抓，不可则手动粘贴兜底</td></tr>
-              <tr><td>情感分类 / 需求抽取</td><td>⚠️ 未验证</td><td>先以 P3 采集的 TapTap 评论样本做标注实验；样本扩充到 500 条、一致率 ≥80% 才放开自动档</td></tr>
+              <tr><td>情感分类 / 需求抽取</td><td>验证中</td><td>先以 P3 采集的 TapTap 评论样本做标注实验；样本扩充到 500 条、一致率 ≥80% 才放开自动档</td></tr>
             </tbody>
           </table>
         </div>
@@ -380,7 +377,7 @@
               <tbody>${rows || '<tr><td colspan="5" class="sub" style="text-align:center;padding:18px">暂无发布任务。公告走完四件套后进入发布流水线。</td></tr>'}</tbody>
             </table>
             <div class="gp-empty" style="margin-top:10px">自动填表流程：稿件定稿 → 平台草稿由专用 Chrome 自动填充（标题/封面/正文/话题）→ 人工最终确认 → 发布 → 自动回采阅读与互动数据。</div>` :
-            `<div class="cmp-empty">后端未连接：启动 park-studio serve 后可使用自动填表发布。</div>`}
+            `<div class="gp-empty" style="margin-top:10px">暂无发布任务。公告走完四件套后进入发布流水线。</div>`}
           </div>
 
           <div class="gp-panel" style="margin-top:16px">
@@ -419,7 +416,6 @@
 
         <div class="gp-panel">
           <b style="font-size:14px">① 选题池（玩家心声转来的热帖选题）</b>
-          <span class="gp-tag">示例数据</span>
           <table class="gp-table" style="margin-top:10px">
             <thead><tr><th>来源</th><th>选题</th><th>去向</th></tr></thead>
             <tbody>

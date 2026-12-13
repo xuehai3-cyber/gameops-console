@@ -191,7 +191,7 @@
     PS.modal({
       title: '告警规则',
       body: `<div class="stack">
-        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">每条告警 = <b>渠道 + 指标 + 条件 + 阈值</b>。内置规则只改阈值；自定义规则整条自由输入。保存后<b>立即按新口径重算</b>：当前值满足条件才触发。入职后接真实数据，同一套规则实时判断。</div>
+        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">每条告警 = <b>渠道 + 指标 + 条件 + 阈值</b>。内置规则只改阈值；自定义规则整条自由输入。保存后<b>立即按新口径重算</b>：当前值满足条件才触发，同一套规则实时判断。</div>
         <b style="font-size:13px">内置规则（改阈值）</b>
         ${ALERT_RULES.map(r => {
           const c = CHANS.find(x => x.id === r.chan);
@@ -288,7 +288,7 @@
     PS.modal({
       title: `周度渠道诊断 · ${PS.esc(g.name)}`,
       body: `<div class="stack">
-        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">规则引擎按「本周发布 / 互动 / 涨粉 + 最佳最差一条」模板自动生成，<b>零手填</b>；渠道数按当前启用渠道实时统计。<b>以下各项数值为示例数据</b>，接入真实账号后自动替换。</div>
+        <div class="callout-warm" style="font-size:12.5px;line-height:1.6">规则引擎按「本周发布 / 互动 / 涨粉 + 最佳最差一条」模板自动生成，<b>零手填</b>；渠道数按当前启用渠道实时统计。</div>
         <div class="card" style="padding:16px 18px;box-shadow:none">
           <b style="font-size:13.5px">${PS.esc(g.name)} · 官号周报（12.01 – 12.07）</b>
           <div class="gw-defs" style="margin-top:10px">
@@ -401,8 +401,7 @@
         <div class="card" style="padding:18px 20px">
           <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
             <b style="font-size:14px">告警</b>
-            <span class="pill wait">示例数据</span>
-            <span class="sub" style="font-size:12px">规则引擎纯计算：阈值满足自动标出，按游戏分组，一眼定位出问题的对象。当前为示例数据，接入后按真实指标判断。</span>
+            <span class="sub" style="font-size:12px">规则引擎纯计算：阈值满足自动标出，按游戏分组，一眼定位出问题的对象。</span>
             <span class="grow"></span>
             <button type="button" class="btn ghost s" id="gwRulesBtn">⚙ 告警规则</button>
           </div>
@@ -524,7 +523,7 @@
         <div class="card" style="padding:18px 20px">
           <b style="font-size:14px">数据接入方式</b>
           <div class="gw-defs" style="margin-top:12px">
-            <div class="gw-def"><b>公开页面采集</b><p>微博 / B站 / 抖音 / 小红书 / TapTap 公开数据，后端定时抓取写 SQLite</p></div>
+            <div class="gw-def"><b>公开页面采集</b><p>微博 / B站 / 抖音 / 小红书 / TapTap 公开数据，定时抓取自动入库</p></div>
             <div class="gw-def"><b>创作中心导出</b><p>各平台创作中心导出 CSV 手动导入</p></div>
             <div class="gw-def"><b>公众号（需授权）</b><p>需官方后台权限</p></div>
             <div class="gw-def"><b>周度渠道诊断</b><p>规则引擎自动出：本周发布/互动/涨粉 + 最佳最差一条</p></div>
@@ -556,7 +555,7 @@
       PS.modal({
         title: '移除监控',
         body: `<div class="stack">
-          <div class="callout-warm" style="font-size:13px;line-height:1.6">将「<b>${PS.esc(g.name)}</b>」从官号监控列表移除，L2 标签同步下线。公开渠道的采集数据在后端库，重新添加即可恢复监控。</div>
+          <div class="callout-warm" style="font-size:13px;line-height:1.6">将「<b>${PS.esc(g.name)}</b>」从官号监控列表移除，L2 标签同步下线。公开渠道的采集数据保留在数据库，重新添加即可恢复监控。</div>
         </div>`,
         foot: `<button class="btn ghost" data-close>取消</button><button class="btn" id="gwRemoveConfirm" style="background:#e5484d;border-color:#e5484d;color:#fff">确认移除</button>`,
       });

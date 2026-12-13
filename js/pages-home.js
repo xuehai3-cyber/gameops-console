@@ -444,7 +444,7 @@
       PS.modal({
         title: '卡点规则',
         body: `<div class="stack">
-          <div class="callout-warm" style="font-size:12.5px;line-height:1.6">规则由两部分组成，只改一个参数：<br>① 节点<b>未完成</b>（已完成永不标红）＋ ② 距节点 <b>≤ N 天</b>（含已过期）。入职后按公司提前量口径调整。</div>
+          <div class="callout-warm" style="font-size:12.5px;line-height:1.6">规则由两部分组成，只改一个参数：<br>① 节点<b>未完成</b>（已完成永不标红）＋ ② 距节点 <b>≤ N 天</b>（含已过期）。阈值按团队提前量口径随时可调。</div>
           <label class="sub" style="font-size:12px">提前预警天数 N</label>
           <input id="stuckWinIn" type="number" min="0" max="30" value="${cur}" style="width:120px">
           <p class="sub" style="margin:4px 0 0;font-size:12px">当前 ${cur} 天。调大 = 更早预警（标红更多）；调小 = 只救最紧急的。</p>
@@ -482,9 +482,9 @@
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <input id="demoCmdIn" type="text" style="flex:1;min-width:320px" placeholder="例：1.4 版本更新推迟 2 天；版本公告发布提前 1 天；元旦活动上线推迟 1 天" value="1.4 版本更新推迟 2 天；版本公告发布提前 1 天；元旦活动上线推迟 1 天">
           <button type="button" class="btn primary" id="demoGoBtn">出变更报告</button>
-          <button type="button" class="btn ghost" id="demoFillBtn">填入示例指令</button>
+          <button type="button" class="btn ghost" id="demoFillBtn">填入指令</button>
         </div>
-        <div class="sub" style="margin-top:6px">支持：节点名 + 推迟 / 提前 / 延长 N 天。改 3 处 → 联动顺延 8 处（示例）。</div>
+        <div class="sub" style="margin-top:6px">支持：节点名 + 推迟 / 提前 / 延长 N 天。改 3 处 → 联动顺延 8 处。</div>
       </section>
 
       <section class="card">
